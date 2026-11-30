@@ -18,6 +18,7 @@ public class Jugador {
     private String nombre;
     private String color;
     private int puntajePartida;
+    private boolean configurado;
     private final Tablero tableroPropio;
     private final Tablero tableroAtaque;
     private final List<Disparo> disparosRealizados;
@@ -27,6 +28,7 @@ public class Jugador {
         this.nombre = nombre;
         this.color = color;
         this.puntajePartida = 0;
+        this.configurado = false;
         this.tableroPropio = new Tablero(10, 10);
         this.tableroAtaque = new Tablero(10, 10);
         this.disparosRealizados = new ArrayList<>();
@@ -43,6 +45,8 @@ public class Jugador {
     public void setColor(String color) { this.color = color; }
     public int getPuntajePartida() { return puntajePartida; }
     public void setPuntajePartida(int puntajePartida) { this.puntajePartida = puntajePartida; }
+    public boolean isConfigurado() { return configurado; }
+    public void setConfigurado(boolean configurado) { this.configurado = configurado; }
     public Tablero getTableroPropio() { return tableroPropio; }
     public Tablero getTableroAtaque() { return tableroAtaque; }
     public List<Disparo> getDisparosRealizados() { return disparosRealizados; }

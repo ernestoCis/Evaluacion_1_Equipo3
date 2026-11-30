@@ -7,6 +7,7 @@ package client;
 import application.ControlJuegoCliente;
 import dtos.JugadorDTO;
 import dtos.NaveDTO;
+import enums.ColorNave;
 import enums.Orientacion;
 import enums.TipoNave;
 import eventbus.EventBus;
@@ -16,6 +17,10 @@ import javax.swing.SwingUtilities;
 import red.GestorRedSocket;
 import red.ISocket;
 import ui.AlertasView;
+import ui.ConfiguracionJugadorController;
+import ui.ConfiguracionJugadorHandler;
+import ui.ConfiguracionJugadorModelo;
+import ui.PantallaConfiguracionJugador;
 import ui.PantallaDisparar;
 
 /**
@@ -34,28 +39,42 @@ public class MainCliente {
             EventBus eventBus = new EventBus();
             ISocket gestorRed = new GestorRedSocket(eventBus, eventBus);
 
-            JugadorDTO j2 = new JugadorDTO("J2", "Jugador 2", "Rojo", 0);
+            JugadorDTO j2 = new JugadorDTO("J2", "Jugador 2", ColorNave.ROJO.name(), 0);
             List<NaveDTO> flotaJ2 = crearFlotaJugador2();
 
             ControlJuegoCliente controlJuego = new ControlJuegoCliente(j2, flotaJ2, eventBus, eventBus);
 
-            // Nota: PantallaDisparar se crea DESPUÉS de ControlJuegoCliente para que los DTOs se actualicen primero
-            PantallaDisparar pantalla = new PantallaDisparar(controlJuego, eventBus, false);
-            new AlertasView(pantalla, controlJuego.getJugadorLocalDTO(), eventBus);
-            pantalla.setVisible(true);
+            // CU Configurar Jugador: se crea después de ControlJuegoCliente para que sus DTO se
+            // actualicen primero. La pantalla se muestra hasta estar conectado, porque una
+            // confirmación enviada sin conexión se perdería.
+            ConfiguracionJugadorModelo modeloConfig = new ConfiguracionJugadorModelo(controlJuego.getJugadorLocalDTO());
+            ConfiguracionJugadorController controllerConfig = new ConfiguracionJugadorController(controlJuego, modeloConfig);
+            new ConfiguracionJugadorHandler(controllerConfig, eventBus);
+            PantallaConfiguracionJugador pantallaConfig = new PantallaConfiguracionJugador(
+                    controllerConfig, modeloConfig, () -> abrirPantallaDisparar(controlJuego, eventBus));
 
             final String hostFinal = ipServidor.trim();
             new Thread(() -> {
                 try {
                     gestorRed.conectarCliente(hostFinal, PUERTO_TCP);
                     controlJuego.enviarFlotaInicialAlServidor();
+                    SwingUtilities.invokeLater(() -> pantallaConfig.setVisible(true));
                 } catch (Exception ex) {
-                    SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(
-                            pantalla, "No se pudo conectar al servidor: " + ex.getMessage(), "Error Red", JOptionPane.ERROR_MESSAGE
-                    ));
+                    SwingUtilities.invokeLater(() -> {
+                        JOptionPane.showMessageDialog(
+                                null, "No se pudo conectar al servidor: " + ex.getMessage(), "Error Red", JOptionPane.ERROR_MESSAGE
+                        );
+                        System.exit(1);
+                    });
                 }
             }, "Hilo-Cliente-TCP").start();
         });
+    }
+
+    private static void abrirPantallaDisparar(ControlJuegoCliente controlJuego, EventBus eventBus) {
+        PantallaDisparar pantalla = new PantallaDisparar(controlJuego, eventBus, false);
+        new AlertasView(pantalla, controlJuego.getJugadorLocalDTO(), eventBus);
+        pantalla.setVisible(true);
     }
 
     private static List<NaveDTO> crearFlotaJugador2() {

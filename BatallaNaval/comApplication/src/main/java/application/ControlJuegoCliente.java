@@ -14,9 +14,11 @@ import enums.Orientacion;
 import enums.ResultadoDisparo;
 import eventbus.IEventPublisher;
 import eventbus.IEventSubscriber;
+import events.ConfiguracionCompletaEvent;
 import events.DisparoProcesadoEvent;
 import events.PartidaSincronizadaEvent;
 import events.SolicitudAbandonarEvent;
+import events.SolicitudConfigurarJugadorEvent;
 import events.SolicitudDisparoEvent;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,7 +37,7 @@ public class ControlJuegoCliente implements IControlJuego {
     private final IEventPublisher publisher;
 
     public ControlJuegoCliente(JugadorDTO jugadorLocal, List<NaveDTO> flotaLocal,
-            IEventPublisher publisher, IEventSubscriber subscriber) {
+                               IEventPublisher publisher, IEventSubscriber subscriber) {
         this.jugadorLocal = jugadorLocal;
         this.flotaLocal = List.copyOf(flotaLocal);
         this.tableroPropio = construirTableroInicial(flotaLocal);
@@ -63,6 +65,27 @@ public class ControlJuegoCliente implements IControlJuego {
             this.jugadorRival = event.jugadorEmisor();
             if (event.resumenFlotaEmisor() != null) {
                 this.resumenFlotaRival = event.resumenFlotaEmisor();
+            }
+        });
+
+        // Configuración final de ambos jugadores resuelta por el Servidor (CU Configurar Jugador).
+        // Este control debe crearse antes que las pantallas para que sus DTOs ya estén
+        // actualizados cuando las pantallas reciban el mismo evento.
+        subscriber.suscribir(ConfiguracionCompletaEvent.class, event -> {
+            if (!event.esRemoto()) {
+                return;
+            }
+            JugadorDTO local = event.jugadorPorId(jugadorLocal.id());
+            JugadorDTO rival = event.oponenteDe(jugadorLocal.id());
+            if (local != null) {
+                this.jugadorLocal = local;
+            }
+            if (rival != null) {
+                // El rival se ve con el color alternativo si ambos eligieron el mismo (A3)
+                this.jugadorRival = new JugadorDTO(
+                        rival.id(), rival.nombre(),
+                        event.colorVisibleDelOponente(jugadorLocal.id()), rival.puntajePartida()
+                );
             }
         });
 
@@ -146,6 +169,11 @@ public class ControlJuegoCliente implements IControlJuego {
     @Override
     public void abandonarPartida() {
         publisher.publicar(new SolicitudAbandonarEvent(jugadorLocal.id()));
+    }
+
+    @Override
+    public void configurarJugador(String nombre, String color) {
+        publisher.publicar(new SolicitudConfigurarJugadorEvent(jugadorLocal.id(), nombre, color));
     }
 
     @Override

@@ -19,6 +19,7 @@ import events.PartidaFinalizadaEvent;
 import events.PartidaSincronizadaEvent;
 import events.TiempoTickEvent;
 import events.TurnoCambiadoEvent;
+import java.awt.BasicStroke;
 import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
@@ -56,6 +57,7 @@ public class PantallaDisparar extends JFrame {
     private int colSeleccionada = -1;
 
     private JButton btnAbandonar;
+    // Marcador del jugador local (color de sus naves) y del rival (color con el que se ve al oponente)
     private JLabel lblMarcadorAzul;
     private JLabel lblMarcadorRojo;
     private JLabel lblTiempo;
@@ -63,7 +65,7 @@ public class PantallaDisparar extends JFrame {
     private JLabel lblJugadorTurno;
     private JLabel lblTituloTablero;
 
-    private final JPanel[][] miniGridPropio = new JPanel[10][10];
+    private final MiniCelda[][] miniGridPropio = new MiniCelda[10][10];
     private final CasillaBoton[][] gridBotonesOp = new CasillaBoton[10][10];
 
     private JLabel lblPortaaviones;
@@ -106,6 +108,7 @@ public class PantallaDisparar extends JFrame {
         mainPanel.add(crearBarraInferiorPanel(), BorderLayout.SOUTH);
 
         setContentPane(mainPanel);
+        aplicarColoresJugadores();
         refrescarMinimapa();
         actualizarPanelNaves(control.getResumenFlotaRivalDTO());
     }
@@ -116,11 +119,12 @@ public class PantallaDisparar extends JFrame {
             if (rival != null) {
                 lblTituloTablero.setText("Tablero de " + rival.nombre());
             }
+            aplicarColoresJugadores();
             actualizarPanelNaves(control.getResumenFlotaRivalDTO());
         }));
 
         subscriber.suscribir(TiempoTickEvent.class, event -> SwingUtilities.invokeLater(() ->
-            lblTiempo.setText(String.format("00:%02d", event.tiempoRestante()))
+                lblTiempo.setText(String.format("00:%02d", event.tiempoRestante()))
         ));
 
         subscriber.suscribir(DisparoProcesadoEvent.class, event -> SwingUtilities.invokeLater(() -> {
@@ -171,6 +175,18 @@ public class PantallaDisparar extends JFrame {
         }));
     }
 
+    /** Pinta los marcadores con el color de nave de cada jugador (CU Configurar Jugador). */
+    private void aplicarColoresJugadores() {
+        Color colorLocal = PaletaColores.colorDe(control.getJugadorLocalDTO().color());
+        JugadorDTO rival = control.getJugadorRivalDTO();
+        Color colorRival = PaletaColores.colorDe(rival != null ? rival.color() : null);
+
+        lblMarcadorAzul.setBackground(colorLocal);
+        lblMarcadorAzul.setForeground(PaletaColores.colorTexto(colorLocal));
+        lblMarcadorRojo.setBackground(colorRival);
+        lblMarcadorRojo.setForeground(PaletaColores.colorTexto(colorRival));
+    }
+
     private JPanel crearHeaderPanel() {
         JPanel headerPanel = new JPanel(new BorderLayout());
         headerPanel.setOpaque(false);
@@ -202,17 +218,14 @@ public class PantallaDisparar extends JFrame {
         pnlMarcadorBox.setMinimumSize(dimMarcador);
         pnlMarcadorBox.setAlignmentX(Component.CENTER_ALIGNMENT);
 
+        // Los colores de fondo/texto de los marcadores se asignan en aplicarColoresJugadores()
         lblMarcadorAzul = new JLabel("0", SwingConstants.CENTER);
         lblMarcadorAzul.setFont(new Font("Impact", Font.BOLD, 24));
-        lblMarcadorAzul.setForeground(Color.WHITE);
         lblMarcadorAzul.setOpaque(true);
-        lblMarcadorAzul.setBackground(new Color(0, 51, 204));
 
         lblMarcadorRojo = new JLabel("0", SwingConstants.CENTER);
         lblMarcadorRojo.setFont(new Font("Impact", Font.BOLD, 24));
-        lblMarcadorRojo.setForeground(Color.WHITE);
         lblMarcadorRojo.setOpaque(true);
-        lblMarcadorRojo.setBackground(new Color(204, 0, 0));
 
         pnlMarcadorBox.add(lblMarcadorAzul);
         pnlMarcadorBox.add(lblMarcadorRojo);
@@ -283,9 +296,8 @@ public class PantallaDisparar extends JFrame {
 
         for (int f = 0; f < 10; f++) {
             for (int c = 0; c < 10; c++) {
-                JPanel cell = new JPanel();
+                MiniCelda cell = new MiniCelda();
                 cell.setBackground(new Color(130, 180, 230));
-                cell.setBorder(BorderFactory.createLineBorder(new Color(255, 255, 255, 120), 1));
                 miniGridPropio[f][c] = cell;
                 pnlGridMini.add(cell);
             }
@@ -499,25 +511,74 @@ public class PantallaDisparar extends JFrame {
                 + "&nbsp;&nbsp;" + c.hundidas() + " hundidos</html>";
     }
 
+    /** Redibuja el minimapa: las naves usan el color elegido por el jugador local. */
     private void refrescarMinimapa() {
         TableroDTO tableroPropio = control.getTableroPropioDTO();
         if (tableroPropio == null) return;
 
+        Color colorNave = PaletaColores.colorDe(control.getJugadorLocalDTO().color());
+        Color colorAgua = new Color(130, 180, 230);
         EstadoCasilla[][] estados = tableroPropio.estados();
+
         for (int f = 0; f < 10; f++) {
             for (int c = 0; c < 10; c++) {
+                MiniCelda celda = miniGridPropio[f][c];
                 EstadoCasilla est = estados[f][c];
+
                 if (est == EstadoCasilla.HUNDIDA) {
-                    miniGridPropio[f][c].setBackground(new Color(90, 0, 0));
+                    celda.setBackground(colorNave.darker().darker());
+                    celda.setMarca(MiniCelda.Marca.HUNDIDA);
                 } else if (est == EstadoCasilla.IMPACTADA) {
-                    miniGridPropio[f][c].setBackground(Color.RED);
+                    celda.setBackground(colorNave);
+                    celda.setMarca(MiniCelda.Marca.IMPACTO);
                 } else if (est == EstadoCasilla.AGUA) {
-                    miniGridPropio[f][c].setBackground(Color.CYAN);
+                    celda.setBackground(new Color(180, 180, 180));
+                    celda.setMarca(MiniCelda.Marca.AGUA);
                 } else {
                     boolean tieneNave = tableroPropio.casillasConNave().contains(new CoordenadaDTO(f, c));
-                    miniGridPropio[f][c].setBackground(tieneNave ? Color.GREEN : new Color(130, 180, 230));
+                    celda.setBackground(tieneNave ? colorNave : colorAgua);
+                    celda.setMarca(MiniCelda.Marca.NINGUNA);
                 }
             }
+        }
+    }
+
+    /** Celda del minimapa: el fondo indica la nave y la marca indica el resultado del disparo. */
+    private static class MiniCelda extends JPanel {
+        enum Marca { NINGUNA, AGUA, IMPACTO, HUNDIDA }
+
+        private Marca marca = Marca.NINGUNA;
+
+        MiniCelda() {
+            setBorder(BorderFactory.createLineBorder(new Color(255, 255, 255, 120), 1));
+        }
+
+        void setMarca(Marca marca) {
+            this.marca = marca;
+            repaint();
+        }
+
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            if (marca == Marca.NINGUNA) return;
+
+            Graphics2D g2 = (Graphics2D) g.create();
+            g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+            int w = getWidth(), h = getHeight();
+
+            if (marca == Marca.AGUA) {
+                g2.setColor(Color.BLACK);
+                int d = Math.max(3, Math.min(w, h) / 3);
+                g2.fillOval((w - d) / 2, (h - d) / 2, d, d);
+            } else {
+                // X con color que contrasta con el fondo (la nave puede ser de cualquier color)
+                g2.setColor(PaletaColores.colorTexto(getBackground()));
+                g2.setStroke(new BasicStroke(2f));
+                g2.drawLine(2, 2, w - 3, h - 3);
+                g2.drawLine(w - 3, 2, 2, h - 3);
+            }
+            g2.dispose();
         }
     }
 

@@ -5,6 +5,7 @@
 package application;
 
 import application.mapper.DomainMapper;
+import application.usecases.ConfigurarJugadorUseCase;
 import application.usecases.IniciarPartidaUseCase;
 import application.usecases.RealizarDisparoUseCase;
 import application.usecases.RendirseUseCase;
@@ -12,10 +13,13 @@ import dtos.JugadorDTO;
 import dtos.NaveDTO;
 import dtos.ResumenFlotaDTO;
 import dtos.TableroDTO;
+import enums.EstadoPartida;
 import eventbus.IEventPublisher;
 import eventbus.IEventSubscriber;
+import events.JugadorConfiguradoEvent;
 import events.PartidaSincronizadaEvent;
 import events.SolicitudAbandonarEvent;
+import events.SolicitudConfigurarJugadorEvent;
 import events.SolicitudDisparoEvent;
 import java.util.Collections;
 import model.aggregate.Partida;
@@ -36,6 +40,7 @@ public class ControlJuegoServidor implements IControlJuego {
     private final IniciarPartidaUseCase iniciarUC;
     private final RealizarDisparoUseCase dispararUC;
     private final RendirseUseCase rendirseUC;
+    private final ConfigurarJugadorUseCase configurarUC;
 
     public ControlJuegoServidor(Partida partida, String idJugadorLocal,
                                 IEventPublisher publisher, IEventSubscriber subscriber) {
@@ -45,6 +50,7 @@ public class ControlJuegoServidor implements IControlJuego {
         this.iniciarUC = new IniciarPartidaUseCase(partida, publisher);
         this.dispararUC = new RealizarDisparoUseCase(partida, publisher);
         this.rendirseUC = new RendirseUseCase(partida, publisher);
+        this.configurarUC = new ConfigurarJugadorUseCase(partida, publisher);
 
         registrarSuscriptoresCliente(subscriber);
     }
@@ -73,8 +79,13 @@ public class ControlJuegoServidor implements IControlJuego {
                     true
             ));
 
-            // Iniciar la partida autoritativa y el temporizador
-            iniciarPartida();
+            // La partida ya no inicia aquí: inicia cuando ambos jugadores terminan de
+            // configurarse (CU Configurar Jugador, ver configurarYArrancar).
+            // Si el Servidor confirmó antes de que el Cliente se conectara, ese aviso
+            // se perdió porque aún no había socket: se vuelve a enviar ahora.
+            if (local.isConfigurado()) {
+                publisher.publicar(new JugadorConfiguradoEvent(local.getId()));
+            }
         });
 
         // El Cliente solicita disparar a una casilla
@@ -88,8 +99,26 @@ public class ControlJuegoServidor implements IControlJuego {
             if (!event.esRemoto()) return;
             rendirseUC.ejecutar(event.idJugador());
         });
+
+        // El Cliente solicita configurar su nombre y color
+        subscriber.suscribir(SolicitudConfigurarJugadorEvent.class, event -> {
+            if (!event.esRemoto()) return;
+            configurarYArrancar(event.idJugador(), event.nombre(), event.color());
+        });
     }
-    
+
+    /**
+     * Ejecuta la configuración de un jugador y, si con ella ambos quedaron listos,
+     * inicia la partida una sola vez. Es synchronized porque la configuración local
+     * (hilo de la UI) y la remota (hilo del socket) pueden llegar al mismo tiempo.
+     */
+    private synchronized void configurarYArrancar(String idJugador, String nombre, String color) {
+        configurarUC.ejecutar(idJugador, nombre, color);
+        if (partida.configuracionCompleta() && partida.getEstado() == EstadoPartida.ESPERANDO_JUGADOR) {
+            iniciarPartida();
+        }
+    }
+
     // CU Colocar Naves PENDIENTE
     @Override
     public void colocarNave(int idNave, int fila, int col, Orientacion orientacion) {
@@ -127,6 +156,11 @@ public class ControlJuegoServidor implements IControlJuego {
     }
 
     @Override
+    public void configurarJugador(String nombre, String color) {
+        configurarYArrancar(idJugadorLocal, nombre, color);
+    }
+
+    @Override
     public JugadorDTO getJugadorLocalDTO() {
         return DomainMapper.toJugadorDTO(partida.buscarJugadorPorId(idJugadorLocal));
     }
@@ -134,7 +168,10 @@ public class ControlJuegoServidor implements IControlJuego {
     @Override
     public JugadorDTO getJugadorRivalDTO() {
         Jugador local = partida.buscarJugadorPorId(idJugadorLocal);
-        return DomainMapper.toJugadorDTO(partida.obtenerRival(local));
+        JugadorDTO rival = DomainMapper.toJugadorDTO(partida.obtenerRival(local));
+        if (rival == null) return null;
+        // El color con el que el Servidor ve al rival puede ser el alternativo (A3)
+        return new JugadorDTO(rival.id(), rival.nombre(), partida.obtenerColorOponente(local), rival.puntajePartida());
     }
 
     @Override

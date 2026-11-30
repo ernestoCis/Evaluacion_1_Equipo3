@@ -6,11 +6,14 @@ package red;
 
 import eventbus.IEventPublisher;
 import eventbus.IEventSubscriber;
+import events.ConfiguracionCompletaEvent;
 import events.DisparoProcesadoEvent;
 import events.DomainEvent;
+import events.JugadorConfiguradoEvent;
 import events.PartidaFinalizadaEvent;
 import events.PartidaSincronizadaEvent;
 import events.SolicitudAbandonarEvent;
+import events.SolicitudConfigurarJugadorEvent;
 import events.SolicitudDisparoEvent;
 import events.TiempoTickEvent;
 import events.TurnoCambiadoEvent;
@@ -43,12 +46,15 @@ public class GestorRedSocket implements ISocket {
         subscriber.suscribir(PartidaSincronizadaEvent.class, this::reenviarSiEsLocal);
         subscriber.suscribir(SolicitudDisparoEvent.class, this::reenviarSiEsLocal);
         subscriber.suscribir(SolicitudAbandonarEvent.class, this::reenviarSiEsLocal);
+        subscriber.suscribir(SolicitudConfigurarJugadorEvent.class, this::reenviarSiEsLocal);
 
         // Eventos autoritativos generados por el Servidor hacia el Cliente
         subscriber.suscribir(DisparoProcesadoEvent.class, this::reenviarSiEsLocal);
         subscriber.suscribir(TurnoCambiadoEvent.class, this::reenviarSiEsLocal);
         subscriber.suscribir(TiempoTickEvent.class, this::reenviarSiEsLocal);
         subscriber.suscribir(PartidaFinalizadaEvent.class, this::reenviarSiEsLocal);
+        subscriber.suscribir(JugadorConfiguradoEvent.class, this::reenviarSiEsLocal);
+        subscriber.suscribir(ConfiguracionCompletaEvent.class, this::reenviarSiEsLocal);
     }
 
     private void reenviarSiEsLocal(DomainEvent evento) {

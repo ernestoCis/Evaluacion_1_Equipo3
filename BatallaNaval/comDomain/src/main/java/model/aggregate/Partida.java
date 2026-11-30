@@ -6,13 +6,17 @@ package model.aggregate;
 
 import dtos.ConteoNavesDTO;
 import dtos.CoordenadaDTO;
+import dtos.JugadorDTO;
 import dtos.ResumenFlotaDTO;
+import enums.ColorNave;
 import enums.EstadoPartida;
 import enums.MotivoFin;
 import enums.ResultadoDisparo;
 import enums.TipoNave;
+import events.ConfiguracionCompletaEvent;
 import events.DisparoProcesadoEvent;
 import events.DomainEvent;
+import events.JugadorConfiguradoEvent;
 import events.PartidaFinalizadaEvent;
 import events.TiempoTickEvent;
 import events.TurnoCambiadoEvent;
@@ -20,10 +24,13 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.Timer;
 import java.util.TimerTask;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import model.entity.Jugador;
 import model.entity.Tablero;
@@ -48,6 +55,10 @@ public class Partida {
     private final List<DomainEvent> eventosPendientes;
     private Timer timer;
     private Consumer<DomainEvent> publicadorAsincrono;
+
+    // CU Configurar Jugador
+    private final Set<String> jugadoresSinColor = new HashSet<>();
+    private String colorAlternativo;
 
     public Partida() {
         this.estado = EstadoPartida.ESPERANDO_JUGADOR;
@@ -116,8 +127,8 @@ public class Partida {
 
         List<CoordenadaDTO> casillasHundidas = (resultado == ResultadoDisparo.HUNDIDA)
                 ? tableroRival.obtenerCasillasNaveEn(fila, col).stream()
-                    .map(c -> new CoordenadaDTO(c.getFila(), c.getColumna()))
-                    .toList()
+                .map(c -> new CoordenadaDTO(c.getFila(), c.getColumna()))
+                .toList()
                 : Collections.emptyList();
 
         ResumenFlotaDTO resumenDTO = mapearResumen(tableroRival.resumirFlota());
@@ -262,6 +273,103 @@ public class Partida {
             map.put(t, new ConteoNavesDTO(c.getSinDanos(), c.getDanadas(), c.getHundidas()));
         }
         return new ResumenFlotaDTO(map);
+    }
+
+    // CU Configurar Jugador
+
+    /**
+     * Registra la configuración de un jugador. Un nombre vacío se reemplaza por
+     * el nombre por defecto de su asiento (A1) y un color nulo o desconocido
+     * queda pendiente de asignarse al azar (A2). Cuando ambos jugadores ya
+     * confirmaron se resuelve la configuración completa (A2 y A3) y se registra
+     * ConfiguracionCompletaEvent. Si el jugador no existe o ya había confirmado,
+     * no hace nada.
+     */
+    public synchronized void configurarJugador(String idJugador, String nombre, String color) {
+        Jugador jugador = buscarJugadorPorId(idJugador);
+        if (jugador == null || jugador.isConfigurado()) {
+            return;
+        }
+
+        jugador.setNombre(nombre == null || nombre.isBlank() ? nombrePorDefecto(jugador) : nombre.trim());
+
+        ColorNave elegido = ColorNave.desdeNombre(color);
+        if (elegido == null) {
+            jugadoresSinColor.add(jugador.getId());
+            jugador.setColor(null);
+        } else {
+            jugador.setColor(elegido.name());
+        }
+
+        jugador.setConfigurado(true);
+        registrarEvento(new JugadorConfiguradoEvent(jugador.getId()));
+
+        if (configuracionCompleta()) {
+            resolverConfiguracion();
+            registrarEvento(new ConfiguracionCompletaEvent(
+                    aDTO(jugadores.get(0)),
+                    aDTO(jugadores.get(1)),
+                    colorAlternativo
+            ));
+        }
+    }
+
+    public synchronized boolean configuracionCompleta() {
+        return jugadores.size() == 2 && jugadores.stream().allMatch(Jugador::isConfigurado);
+    }
+
+    /**
+     * Color con el que "jugador" ve a su oponente en su pantalla: el color
+     * alternativo si ambos eligieron el mismo color (A3), o el color que el
+     * oponente eligió. Devuelve null si todavía no hay oponente.
+     */
+    public synchronized String obtenerColorOponente(Jugador jugador) {
+        Jugador rival = obtenerRival(jugador);
+        if (rival == null) {
+            return null;
+        }
+        return colorAlternativo != null ? colorAlternativo : rival.getColor();
+    }
+
+    private void resolverConfiguracion() {
+        Jugador j1 = jugadores.get(0);
+        Jugador j2 = jugadores.get(1);
+        asignarColorAleatorio(j1, j2);
+        asignarColorAleatorio(j2, j1);
+        resolverConflictoDeColor(j1, j2);
+        jugadoresSinColor.clear();
+    }
+
+    private String nombrePorDefecto(Jugador jugador) {
+        return "Jugador " + (jugadores.indexOf(jugador) + 1);
+    }
+
+    private void asignarColorAleatorio(Jugador jugador, Jugador oponente) {
+        if (jugadoresSinColor.contains(jugador.getId())) {
+            jugador.setColor(colorAleatorioDistintoDe(oponente.getColor()).name());
+        }
+    }
+
+    private void resolverConflictoDeColor(Jugador j1, Jugador j2) {
+        if (j1.getColor().equals(j2.getColor())) {
+            colorAlternativo = colorAleatorioDistintoDe(j1.getColor()).name();
+        } else {
+            colorAlternativo = null;
+        }
+    }
+
+    private ColorNave colorAleatorioDistintoDe(String colorExcluido) {
+        List<ColorNave> candidatos = new ArrayList<>();
+        for (ColorNave c : ColorNave.values()) {
+            if (!c.name().equals(colorExcluido)) {
+                candidatos.add(c);
+            }
+        }
+        return candidatos.get(ThreadLocalRandom.current().nextInt(candidatos.size()));
+    }
+
+    private JugadorDTO aDTO(Jugador j) {
+        return new JugadorDTO(j.getId(), j.getNombre(), j.getColor(), j.getPuntajePartida());
     }
 
     public EstadoPartida getEstado() { return estado; }

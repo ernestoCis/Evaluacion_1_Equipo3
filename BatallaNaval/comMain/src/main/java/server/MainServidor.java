@@ -6,6 +6,7 @@ package server;
 
 import application.ControlJuegoServidor;
 import application.IControlJuego;
+import enums.ColorNave;
 import enums.Orientacion;
 import enums.TipoNave;
 import eventbus.EventBus;
@@ -18,6 +19,10 @@ import model.entity.Tablero;
 import red.GestorRedSocket;
 import red.ISocket;
 import ui.AlertasView;
+import ui.ConfiguracionJugadorController;
+import ui.ConfiguracionJugadorHandler;
+import ui.ConfiguracionJugadorModelo;
+import ui.PantallaConfiguracionJugador;
 import ui.PantallaDisparar;
 
 /**
@@ -39,24 +44,35 @@ public class MainServidor {
 
             IControlJuego controlJuego = new ControlJuegoServidor(partida, j1.getId(), eventBus, eventBus);
 
-            PantallaDisparar pantalla = new PantallaDisparar(controlJuego, eventBus, true);
-            new AlertasView(pantalla, controlJuego.getJugadorLocalDTO(), eventBus);
-            pantalla.setVisible(true);
+            // CU Configurar Jugador: primero se configuran ambos jugadores y al terminar se abre
+            // PantallaDisparar (así sus DTO ya tienen el nombre y color definitivos).
+            ConfiguracionJugadorModelo modeloConfig = new ConfiguracionJugadorModelo(controlJuego.getJugadorLocalDTO());
+            ConfiguracionJugadorController controllerConfig = new ConfiguracionJugadorController(controlJuego, modeloConfig);
+            new ConfiguracionJugadorHandler(controllerConfig, eventBus);
+            PantallaConfiguracionJugador pantallaConfig = new PantallaConfiguracionJugador(
+                    controllerConfig, modeloConfig, () -> abrirPantallaDisparar(controlJuego, eventBus));
+            pantallaConfig.setVisible(true);
 
             new Thread(() -> {
                 try {
                     gestorRed.iniciarServidor(PUERTO_TCP);
                 } catch (Exception ex) {
                     SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(
-                            pantalla, "Error al iniciar servidor: " + ex.getMessage(), "Error Red", JOptionPane.ERROR_MESSAGE
+                            pantallaConfig, "Error al iniciar servidor: " + ex.getMessage(), "Error Red", JOptionPane.ERROR_MESSAGE
                     ));
                 }
             }, "Hilo-Servidor-TCP").start();
         });
     }
 
+    private static void abrirPantallaDisparar(IControlJuego controlJuego, EventBus eventBus) {
+        PantallaDisparar pantalla = new PantallaDisparar(controlJuego, eventBus, true);
+        new AlertasView(pantalla, controlJuego.getJugadorLocalDTO(), eventBus);
+        pantalla.setVisible(true);
+    }
+
     private static Jugador crearJugador1ConFlota() {
-        Jugador j1 = new Jugador("J1", "Jugador 1", "Azul");
+        Jugador j1 = new Jugador("J1", "Jugador 1", ColorNave.AZUL.name());
         Tablero t = j1.getTableroPropio();
         t.colocarNave(new Nave(TipoNave.PORTAAVION, Orientacion.VERTICAL), 0, 0);
         t.colocarNave(new Nave(TipoNave.PORTAAVION, Orientacion.VERTICAL), 5, 9);
