@@ -16,6 +16,7 @@ import javax.swing.SwingUtilities;
 import red.GestorRedSocket;
 import red.ISocket;
 import ui.AlertasView;
+import ui.FrameInicio;
 import ui.PantallaDisparar;
 
 /**
@@ -27,9 +28,28 @@ public class MainCliente {
     private static final int PUERTO_TCP = 5000;
 
     public static void main(String[] args) {
+        mostrarInicioCliente();
+    }
+
+    private static void mostrarInicioCliente() {
+        SwingUtilities.invokeLater(() -> {
+            FrameInicio frameInicio = new FrameInicio();
+            frameInicio.setTitle("Batalla Naval - Jugador 2 (Cliente)");
+
+            frameInicio.alPresionarJugar(() -> {
+                new Thread(MainCliente::iniciarFlujoNormalCliente).start();
+            });
+
+            frameInicio.setVisible(true);
+        });
+    }
+
+    private static void iniciarFlujoNormalCliente() {
         SwingUtilities.invokeLater(() -> {
             String ipServidor = JOptionPane.showInputDialog(null, "Ingresa la IP del PC Jugador 1 (Servidor):", "127.0.0.1");
-            if (ipServidor == null || ipServidor.isBlank()) System.exit(0);
+            if (ipServidor == null || ipServidor.isBlank()) {
+                System.exit(0);
+            }
 
             EventBus eventBus = new EventBus();
             ISocket gestorRed = new GestorRedSocket(eventBus, eventBus);
@@ -39,9 +59,16 @@ public class MainCliente {
 
             ControlJuegoCliente controlJuego = new ControlJuegoCliente(j2, flotaJ2, eventBus, eventBus);
 
-            // Nota: PantallaDisparar se crea DESPUÉS de ControlJuegoCliente para que los DTOs se actualicen primero
             PantallaDisparar pantalla = new PantallaDisparar(controlJuego, eventBus, false);
-            new AlertasView(pantalla, controlJuego.getJugadorLocalDTO(), eventBus);
+            Runnable volverAInicio = () -> {
+                try {
+                    gestorRed.cerrar();
+                } catch (Exception ignored) {
+                }
+                mostrarInicioCliente();
+            };
+
+            new AlertasView(pantalla, controlJuego.getJugadorLocalDTO(), eventBus, volverAInicio);
             pantalla.setVisible(true);
 
             final String hostFinal = ipServidor.trim();
@@ -50,9 +77,11 @@ public class MainCliente {
                     gestorRed.conectarCliente(hostFinal, PUERTO_TCP);
                     controlJuego.enviarFlotaInicialAlServidor();
                 } catch (Exception ex) {
-                    SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(
-                            pantalla, "No se pudo conectar al servidor: " + ex.getMessage(), "Error Red", JOptionPane.ERROR_MESSAGE
-                    ));
+                    if (pantalla.isDisplayable()) {
+                        SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(
+                                pantalla, "No se pudo conectar al servidor: " + ex.getMessage(), "Error Red", JOptionPane.ERROR_MESSAGE
+                        ));
+                    }
                 }
             }, "Hilo-Cliente-TCP").start();
         });

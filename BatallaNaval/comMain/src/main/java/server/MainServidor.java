@@ -18,6 +18,7 @@ import model.entity.Tablero;
 import red.GestorRedSocket;
 import red.ISocket;
 import ui.AlertasView;
+import ui.FrameInicio;
 import ui.PantallaDisparar;
 
 /**
@@ -29,6 +30,23 @@ public class MainServidor {
     private static final int PUERTO_TCP = 5000;
 
     public static void main(String[] args) {
+        mostrarInicioServidor();
+    }
+
+    private static void mostrarInicioServidor() {
+        SwingUtilities.invokeLater(() -> {
+            FrameInicio frameInicio = new FrameInicio();
+            frameInicio.setTitle("Batalla Naval - Jugador 1 (Servidor)");
+
+            frameInicio.alPresionarJugar(() -> {
+                new Thread(MainServidor::iniciarFlujoNormalServidor).start();
+            });
+
+            frameInicio.setVisible(true);
+        });
+    }
+
+    private static void iniciarFlujoNormalServidor() {
         SwingUtilities.invokeLater(() -> {
             EventBus eventBus = new EventBus();
             ISocket gestorRed = new GestorRedSocket(eventBus, eventBus);
@@ -40,18 +58,29 @@ public class MainServidor {
             IControlJuego controlJuego = new ControlJuegoServidor(partida, j1.getId(), eventBus, eventBus);
 
             PantallaDisparar pantalla = new PantallaDisparar(controlJuego, eventBus, true);
-            new AlertasView(pantalla, controlJuego.getJugadorLocalDTO(), eventBus);
+            Runnable volverAInicio = () -> {
+                try {
+                    gestorRed.cerrar();
+                } catch (Exception ignored) {
+                }
+                mostrarInicioServidor();
+            };
+
+            new AlertasView(pantalla, controlJuego.getJugadorLocalDTO(), eventBus, volverAInicio);
             pantalla.setVisible(true);
 
             new Thread(() -> {
                 try {
                     gestorRed.iniciarServidor(PUERTO_TCP);
                 } catch (Exception ex) {
-                    SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(
-                            pantalla, "Error al iniciar servidor: " + ex.getMessage(), "Error Red", JOptionPane.ERROR_MESSAGE
-                    ));
+                    if (pantalla.isDisplayable()) {
+                        SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(
+                                pantalla, "Error al iniciar servidor: " + ex.getMessage(), "Error Red", JOptionPane.ERROR_MESSAGE
+                        ));
+                    }
                 }
             }, "Hilo-Servidor-TCP").start();
+
         });
     }
 

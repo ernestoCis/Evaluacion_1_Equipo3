@@ -116,8 +116,8 @@ public class Partida {
 
         List<CoordenadaDTO> casillasHundidas = (resultado == ResultadoDisparo.HUNDIDA)
                 ? tableroRival.obtenerCasillasNaveEn(fila, col).stream()
-                    .map(c -> new CoordenadaDTO(c.getFila(), c.getColumna()))
-                    .toList()
+                        .map(c -> new CoordenadaDTO(c.getFila(), c.getColumna()))
+                        .toList()
                 : Collections.emptyList();
 
         ResumenFlotaDTO resumenDTO = mapearResumen(tableroRival.resumirFlota());
@@ -162,7 +162,9 @@ public class Partida {
     }
 
     public void procesarRendicion(String idJugadorQueSeRinde) {
-        if (this.estado == EstadoPartida.FINALIZADA) return;
+        if (this.estado == EstadoPartida.FINALIZADA) {
+            return;
+        }
         detenerTemporizador();
 
         Jugador perdedor = buscarJugadorPorId(idJugadorQueSeRinde);
@@ -264,9 +266,47 @@ public class Partida {
         return new ResumenFlotaDTO(map);
     }
 
-    public EstadoPartida getEstado() { return estado; }
-    public Jugador getJugadorTurno() { return jugadorTurno; }
-    public Jugador getGanador() { return ganador; }
-    public int getTiempoRestante() { return tiempoRestante; }
-    public List<Jugador> getJugadores() { return jugadores; }
+    public MotivoFin getMotivoFin() {
+        return motivoFin;
+    }
+
+    public void setMotivoFin(MotivoFin motivoFin) {
+        this.motivoFin = motivoFin;
+    }
+
+    public LocalDateTime getInicioTurno() {
+        return inicioTurno;
+    }
+
+    public void setInicioTurno(LocalDateTime inicioTurno) {
+        this.inicioTurno = inicioTurno;
+    }
+
+    public Timer getTimer() {
+        return timer;
+    }
+
+    public void setTimer(Timer timer) {
+        this.timer = timer;
+    }
+
+    public EstadoPartida getEstado() {
+        return estado;
+    }
+
+    public Jugador getJugadorTurno() {
+        return jugadorTurno;
+    }
+
+    public Jugador getGanador() {
+        return ganador;
+    }
+
+    public int getTiempoRestante() {
+        return tiempoRestante;
+    }
+
+    public List<Jugador> getJugadores() {
+        return jugadores;
+    }
 }
