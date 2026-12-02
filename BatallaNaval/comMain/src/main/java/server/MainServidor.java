@@ -1,32 +1,29 @@
-/*
- * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
- * Click nbfs://nbhost/SystemFileSystem/Templates/Classes/Class.java to edit this template
- */
 package server;
 
 import application.ControlJuegoServidor;
 import application.IControlJuego;
-import enums.Orientacion;
-import enums.TipoNave;
 import eventbus.EventBus;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 import model.aggregate.Partida;
 import model.entity.Jugador;
-import model.entity.Nave;
-import model.entity.Tablero;
 import red.GestorRedSocket;
 import red.ISocket;
-import ui.AlertasView;
 import ui.FrameInicio;
-import ui.PantallaDisparar;
+import ui.PantallaColocarNaves;
 
 /**
+ * Punto de entrada del PC Jugador 1 (servidor de socket). Contiene el dominio,
+ * así que valida tanto sus propias acciones como las del Jugador 2, que llegan
+ * por red como eventos de solicitud.
  *
  * @author Jesus Cisneros, Paulina Guevara, Sebastian Villegas, Benjamin Barcelo
  */
 public class MainServidor {
 
+    /**
+     * Puerto TCP en el que el servidor espera la conexión del Jugador 2.
+     */
     private static final int PUERTO_TCP = 5000;
 
     public static void main(String[] args) {
@@ -46,18 +43,23 @@ public class MainServidor {
         });
     }
 
+    /**
+     * Crea el bus de eventos, la red, la partida con el Jugador 1 y su control;
+     * abre la pantalla de colocar naves y espera la conexión del Jugador 2 en
+     * un hilo aparte.
+     */
     private static void iniciarFlujoNormalServidor() {
         SwingUtilities.invokeLater(() -> {
             EventBus eventBus = new EventBus();
             ISocket gestorRed = new GestorRedSocket(eventBus, eventBus);
 
             Partida partida = new Partida();
-            Jugador j1 = crearJugador1ConFlota();
+            Jugador j1 = new Jugador("J1", "Jugador 1", "#1E5AC8");   // crea sus 11 naves sin colocar
             partida.agregarJugador(j1);
+            gestorRed.setIdJugadorLocal(j1.getId());
 
             IControlJuego controlJuego = new ControlJuegoServidor(partida, j1.getId(), eventBus, eventBus);
 
-            PantallaDisparar pantalla = new PantallaDisparar(controlJuego, eventBus, true);
             Runnable volverAInicio = () -> {
                 try {
                     gestorRed.cerrar();
@@ -66,38 +68,20 @@ public class MainServidor {
                 mostrarInicioServidor();
             };
 
-            new AlertasView(pantalla, controlJuego.getJugadorLocalDTO(), eventBus, volverAInicio);
+            // CU Colocar Naves; al iniciar la partida esta pantalla abre PantallaDisparar
+            PantallaColocarNaves pantalla = new PantallaColocarNaves(controlJuego, eventBus, true);
+            pantalla.setAlVolverAInicio(volverAInicio);
             pantalla.setVisible(true);
 
             new Thread(() -> {
                 try {
                     gestorRed.iniciarServidor(PUERTO_TCP);
                 } catch (Exception ex) {
-                    if (pantalla.isDisplayable()) {
-                        SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(
-                                pantalla, "Error al iniciar servidor: " + ex.getMessage(), "Error Red", JOptionPane.ERROR_MESSAGE
-                        ));
-                    }
+                    SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(
+                            pantalla, "Error al iniciar servidor: " + ex.getMessage(), "Error Red", JOptionPane.ERROR_MESSAGE
+                    ));
                 }
             }, "Hilo-Servidor-TCP").start();
-
         });
-    }
-
-    private static Jugador crearJugador1ConFlota() {
-        Jugador j1 = new Jugador("J1", "Jugador 1", "Azul");
-        Tablero t = j1.getTableroPropio();
-        t.colocarNave(new Nave(TipoNave.PORTAAVION, Orientacion.VERTICAL), 0, 0);
-        t.colocarNave(new Nave(TipoNave.PORTAAVION, Orientacion.VERTICAL), 5, 9);
-        t.colocarNave(new Nave(TipoNave.CRUCERO, Orientacion.HORIZONTAL), 1, 3);
-        t.colocarNave(new Nave(TipoNave.CRUCERO, Orientacion.HORIZONTAL), 8, 2);
-        t.colocarNave(new Nave(TipoNave.SUBMARINO, Orientacion.HORIZONTAL), 3, 7);
-        t.colocarNave(new Nave(TipoNave.SUBMARINO, Orientacion.VERTICAL), 5, 2);
-        t.colocarNave(new Nave(TipoNave.SUBMARINO, Orientacion.HORIZONTAL), 5, 5);
-        t.colocarNave(new Nave(TipoNave.SUBMARINO, Orientacion.VERTICAL), 0, 8);
-        t.colocarNave(new Nave(TipoNave.BARCO, Orientacion.HORIZONTAL), 6, 0);
-        t.colocarNave(new Nave(TipoNave.BARCO, Orientacion.HORIZONTAL), 9, 6);
-        t.colocarNave(new Nave(TipoNave.BARCO, Orientacion.HORIZONTAL), 3, 4);
-        return j1;
     }
 }
