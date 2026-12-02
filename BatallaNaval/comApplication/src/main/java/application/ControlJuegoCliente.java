@@ -42,10 +42,10 @@ public class ControlJuegoCliente implements IControlJuego {
      * cambio lo valida el Servidor, que responde con
      * ColocacionActualizadaEvent.
      */
-    public ControlJuegoCliente(JugadorDTO jugadorLocal, List<NaveDTO>, IEventPublisher publisher, IEventSubscriber subscriber) {
+    public ControlJuegoCliente(JugadorDTO jugadorLocal, IEventPublisher publisher, IEventSubscriber subscriber) {
         this.jugadorLocal = jugadorLocal;
         this.flotaLocal = crearFlotaSinColocar();
-        this.tableroPropio = construirTableroInicial(flotaLocal);
+        this.tableroPropio = construirTableroInicial(this.flotaLocal);
         this.resumenFlotaRival = ResumenFlotaDTO.vacio();
         this.publisher = publisher;
 
