@@ -1,32 +1,36 @@
-/*
- * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
- * Click nbfs://nbhost/SystemFileSystem/Templates/Classes/Class.java to edit this template
- */
 package application;
 
 import application.mapper.DomainMapper;
+import application.usecases.ColocarNaveUseCase;
+import application.usecases.ConfirmarTableroUseCase;
 import application.usecases.ConfigurarJugadorUseCase;
 import application.usecases.IniciarPartidaUseCase;
 import application.usecases.RealizarDisparoUseCase;
 import application.usecases.RendirseUseCase;
+import application.usecases.RetirarNaveUseCase;
 import dtos.JugadorDTO;
 import dtos.NaveDTO;
 import dtos.ResumenFlotaDTO;
 import dtos.TableroDTO;
 import enums.EstadoPartida;
+import enums.EstadoPartida;
+import enums.Orientacion;
+import enums.ResultadoColocacion;
 import eventbus.IEventPublisher;
 import eventbus.IEventSubscriber;
 import events.JugadorConfiguradoEvent;
+import events.ColocacionActualizadaEvent;
 import events.PartidaSincronizadaEvent;
 import events.SolicitudAbandonarEvent;
 import events.SolicitudConfigurarJugadorEvent;
+import events.SolicitudColocarNaveEvent;
+import events.SolicitudConfirmarTableroEvent;
 import events.SolicitudDisparoEvent;
+import events.SolicitudRetirarNaveEvent;
 import java.util.Collections;
+import java.util.List;
 import model.aggregate.Partida;
 import model.entity.Jugador;
-import model.entity.Nave;
-import enums.Orientacion;
-import java.util.List;
 
 /**
  *
@@ -40,10 +44,13 @@ public class ControlJuegoServidor implements IControlJuego {
     private final IniciarPartidaUseCase iniciarUC;
     private final RealizarDisparoUseCase dispararUC;
     private final RendirseUseCase rendirseUC;
+    private final ColocarNaveUseCase colocarNaveUC;
+    private final RetirarNaveUseCase retirarNaveUC;
+    private final ConfirmarTableroUseCase confirmarTableroUC;
     private final ConfigurarJugadorUseCase configurarUC;
 
     public ControlJuegoServidor(Partida partida, String idJugadorLocal,
-                                IEventPublisher publisher, IEventSubscriber subscriber) {
+            IEventPublisher publisher, IEventSubscriber subscriber) {
         this.partida = partida;
         this.idJugadorLocal = idJugadorLocal;
         this.publisher = publisher;
@@ -51,93 +58,144 @@ public class ControlJuegoServidor implements IControlJuego {
         this.dispararUC = new RealizarDisparoUseCase(partida, publisher);
         this.rendirseUC = new RendirseUseCase(partida, publisher);
         this.configurarUC = new ConfigurarJugadorUseCase(partida, publisher);
+        this.colocarNaveUC = new ColocarNaveUseCase(partida, publisher);
+        this.retirarNaveUC = new RetirarNaveUseCase(partida, publisher);
+        this.confirmarTableroUC = new ConfirmarTableroUseCase(partida, publisher);
 
         registrarSuscriptoresCliente(subscriber);
     }
 
     private void registrarSuscriptoresCliente(IEventSubscriber subscriber) {
-        // El Cliente (PC 2) se conecta y envía su flota al Servidor
+        // El Cliente (PC 2) se conecta: se agrega como rival y empieza la fase de colocación
         subscriber.suscribir(PartidaSincronizadaEvent.class, event -> {
-            if (!event.esRemoto() || event.esRespuestaServidor()) return;
+            if (!event.esRemoto() || event.esRespuestaServidor()) {return;}
 
             JugadorDTO dtoRival = event.jugadorEmisor();
-            if (partida.buscarJugadorPorId(dtoRival.id()) == null) {
-                Jugador rival = new Jugador(dtoRival.id(), dtoRival.nombre(), dtoRival.color());
-                for (NaveDTO n : event.flotaEmisor()) {
-                    rival.getTableroPropio().colocarNave(new Nave(n.tipo(), n.orientacion()), n.filaInicio(), n.colInicio());
+            synchronized (partida) {
+                if (partida.buscarJugadorPorId(dtoRival.id()) == null) {
+                    // El Jugador crea sus 11 naves sin colocar; las coloca después con SolicitudColocarNaveEvent
+                    partida.agregarJugador(new Jugador(dtoRival.id(), dtoRival.nombre(), dtoRival.color()));
                 }
-                partida.agregarJugador(rival);
             }
+            responderSincronizacion();
 
-            // Responder al Cliente con los datos del Servidor (sin enviar coordenadas de barcos del Servidor)
+            // CU Configurar Jugador: si el Servidor confirmó antes de que el Cliente se
+            // conectara, ese aviso se perdió porque aún no había socket: se reenvía ahora.
             Jugador local = partida.buscarJugadorPorId(idJugadorLocal);
-            ResumenFlotaDTO resumenServidor = DomainMapper.toResumenFlotaDTO(local.getTableroPropio().resumirFlota());
-            publisher.publicar(new PartidaSincronizadaEvent(
-                    DomainMapper.toJugadorDTO(local),
-                    Collections.emptyList(),
-                    resumenServidor,
-                    true
-            ));
-
-            // La partida ya no inicia aquí: inicia cuando ambos jugadores terminan de
-            // configurarse (CU Configurar Jugador, ver configurarYArrancar).
-            // Si el Servidor confirmó antes de que el Cliente se conectara, ese aviso
-            // se perdió porque aún no había socket: se vuelve a enviar ahora.
             if (local.isConfigurado()) {
                 publisher.publicar(new JugadorConfiguradoEvent(local.getId()));
             }
+
+            // Si el Jugador 1 ya había confirmado antes de que llegara el Jugador 2, se le avisa
+            if (partida.tableroConfirmado(idJugadorLocal)) {
+                publisher.publicar(new ColocacionActualizadaEvent(
+                        idJugadorLocal, ResultadoColocacion.TABLERO_CONFIRMADO, Collections.emptyList()));
+            }
+        });
+
+        // CU Configurar Jugador - solicitud del Cliente (nombre y color)
+        subscriber.suscribir(SolicitudConfigurarJugadorEvent.class, event -> {
+            if (!event.esRemoto()) {
+                return;
+            }
+            configurar(event.idJugador(), event.nombre(), event.color());
+        });
+
+        // CU Colocar Naves - solicitudes del Cliente
+        subscriber.suscribir(SolicitudColocarNaveEvent.class, event -> {
+            if (!event.esRemoto()) {
+                return;
+            }
+            colocarNaveUC.ejecutar(event.idJugador(), event.idNave(), event.fila(), event.columna(), event.orientacion());
+        });
+
+        subscriber.suscribir(SolicitudRetirarNaveEvent.class, event -> {
+            if (!event.esRemoto()) {
+                return;
+            }
+            retirarNaveUC.ejecutar(event.idJugador(), event.idNave());
+        });
+
+        subscriber.suscribir(SolicitudConfirmarTableroEvent.class, event -> {
+            if (!event.esRemoto()) {
+                return;
+            }
+            confirmarTableroUC.ejecutar(event.idJugador());
+            sincronizarSiInicioLaPartida();
         });
 
         // El Cliente solicita disparar a una casilla
         subscriber.suscribir(SolicitudDisparoEvent.class, event -> {
-            if (!event.esRemoto()) return;
+            if (!event.esRemoto()) {
+                return;
+            }
             dispararUC.ejecutar(event.idJugador(), event.fila(), event.columna());
         });
 
         // El Cliente solicita abandonar la partida
         subscriber.suscribir(SolicitudAbandonarEvent.class, event -> {
-            if (!event.esRemoto()) return;
+            if (!event.esRemoto()) {
+                return;
+            }
             rendirseUC.ejecutar(event.idJugador());
-        });
-
-        // El Cliente solicita configurar su nombre y color
-        subscriber.suscribir(SolicitudConfigurarJugadorEvent.class, event -> {
-            if (!event.esRemoto()) return;
-            configurarYArrancar(event.idJugador(), event.nombre(), event.color());
         });
     }
 
     /**
-     * Ejecuta la configuración de un jugador y, si con ella ambos quedaron listos,
-     * inicia la partida una sola vez. Es synchronized porque la configuración local
-     * (hilo de la UI) y la remota (hilo del socket) pueden llegar al mismo tiempo.
+     * CU Configurar Jugador. Es synchronized porque la configuración local
+     * (hilo de la UI) y la remota (hilo del socket) pueden llegar al mismo
+     * tiempo. Ya no inicia la partida: ahora inicia cuando ambos jugadores
+     * confirman su tablero (CU Colocar Naves).
      */
-    private synchronized void configurarYArrancar(String idJugador, String nombre, String color) {
+    private synchronized void configurar(String idJugador, String nombre, String color) {
         configurarUC.ejecutar(idJugador, nombre, color);
-        if (partida.configuracionCompleta() && partida.getEstado() == EstadoPartida.ESPERANDO_JUGADOR) {
-            iniciarPartida();
+    }
+
+    /**
+     * Envía al Cliente los datos del Jugador 1 (sin coordenadas de sus naves,
+     * solo el resumen).
+     */
+    private void responderSincronizacion() {
+        Jugador local = partida.buscarJugadorPorId(idJugadorLocal);
+        ResumenFlotaDTO resumenServidor = DomainMapper.toResumenFlotaDTO(local.getTableroPropio().resumirFlota());
+        publisher.publicar(new PartidaSincronizadaEvent(
+                DomainMapper.toJugadorDTO(local),
+                Collections.emptyList(),
+                resumenServidor,
+                true
+        ));
+    }
+
+    /**
+     * Al iniciar la partida el Cliente necesita el resumen de la flota ya
+     * colocada del Jugador 1.
+     */
+    private void sincronizarSiInicioLaPartida() {
+        if (partida.getEstado() == EstadoPartida.EN_CURSO) {
+            responderSincronizacion();
         }
     }
 
-    // CU Colocar Naves PENDIENTE
+    // CU Colocar Naves
     @Override
     public void colocarNave(int idNave, int fila, int col, Orientacion orientacion) {
-        throw new UnsupportedOperationException("CU Colocar Naves: pendiente de implementar en ControlJuegoServidor");
+        colocarNaveUC.ejecutar(idJugadorLocal, idNave, fila, col, orientacion);
     }
 
     @Override
     public void retirarNave(int idNave) {
-        throw new UnsupportedOperationException("CU Colocar Naves: pendiente de implementar en ControlJuegoServidor");
+        retirarNaveUC.ejecutar(idJugadorLocal, idNave);
     }
 
     @Override
     public void confirmarTablero() {
-        throw new UnsupportedOperationException("CU Colocar Naves: pendiente de implementar en ControlJuegoServidor");
+        confirmarTableroUC.ejecutar(idJugadorLocal);
+        sincronizarSiInicioLaPartida();
     }
 
     @Override
     public List<NaveDTO> getFlotaLocalDTO() {
-        return DomainMapper.toFlotaDTO(partida.buscarJugadorPorId(idJugadorLocal).getTableroPropio());
+        return partida.getFlota(idJugadorLocal);
     }
 
     @Override
@@ -155,9 +213,10 @@ public class ControlJuegoServidor implements IControlJuego {
         rendirseUC.ejecutar(idJugadorLocal);
     }
 
+    //CU configurar jugador
     @Override
     public void configurarJugador(String nombre, String color) {
-        configurarYArrancar(idJugadorLocal, nombre, color);
+        configurar(idJugadorLocal, nombre, color);
     }
 
     @Override
