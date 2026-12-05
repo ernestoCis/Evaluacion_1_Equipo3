@@ -114,7 +114,7 @@ public class PantallaColocarNaves extends JFrame {
         this.control = control;
         this.subscriber = subscriber;
         this.jugadorLocal = control.getJugadorLocalDTO();
-        this.colorNaves = ColorJugador.aColor(jugadorLocal.color());
+        this.colorNaves = PaletaColores.colorDe(jugadorLocal.color());
         this.iniciaConTurno = iniciaConTurno;
 
         initUI();
@@ -1038,7 +1038,7 @@ public class PantallaColocarNaves extends JFrame {
         private static void pintarSubmarino(Graphics2D g, double x, double y, double L, double H, Color base) {
             g.setColor(tono(base, new Color(35, 90, 110), 1.0));
             g.fill(new RoundRectangle2D.Double(x + L * 0.02, y + H * 0.40, L * 0.96, H * 0.42, H * 0.42, H * 0.42));
-            g.setColor(new Color(200, 50, 50)); // franja roja
+            g.setColor(tono(base, new Color(200, 50, 50), 0.5)); // franja
             g.fill(new Rectangle2D.Double(x + L * 0.10, y + H * 0.62, L * 0.80, H * 0.07));
             g.setColor(tono(base, new Color(28, 72, 90), 0.7)); // vela
             g.fill(new RoundRectangle2D.Double(x + L * 0.40, y + H * 0.18, L * 0.16, H * 0.26, 6, 6));
@@ -1049,7 +1049,7 @@ public class PantallaColocarNaves extends JFrame {
         private static void pintarBarco(Graphics2D g, double x, double y, double L, double H, Color base) {
             g.setColor(tono(base, new Color(215, 220, 228), 1.0));
             g.fill(casco(x, y, L, H, 0.48, 0.84));
-            g.setColor(new Color(200, 60, 60)); // línea de flotación
+            g.setColor(tono(base, new Color(200, 60, 60), 0.5)); // línea de flotación
             g.fill(new Rectangle2D.Double(x + L * 0.08, y + H * 0.74, L * 0.82, H * 0.07));
             g.setColor(tono(base, new Color(110, 125, 145), 0.65)); // cabina
             g.fill(new RoundRectangle2D.Double(x + L * 0.25, y + H * 0.22, L * 0.40, H * 0.28, 5, 5));

@@ -95,7 +95,12 @@ public class ControlJuegoCliente implements IControlJuego {
             if (!event.esRemoto() || !event.esRespuestaServidor()) {
                 return;
             }
-            this.jugadorRival = event.jugadorEmisor();
+
+            JugadorDTO emisor = event.jugadorEmisor();
+            this.jugadorRival = (jugadorRival == null)
+                    ? emisor
+                    : new JugadorDTO(emisor.id(), emisor.nombre(), jugadorRival.color(), emisor.puntajePartida());
+
             if (event.resumenFlotaEmisor() != null) {
                 this.resumenFlotaRival = event.resumenFlotaEmisor();
             }
